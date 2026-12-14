@@ -49,7 +49,7 @@ pub fn print_routes(title: &str, r: &Routes, opts: Option<&crate::patch::Options
     if let Some(o) = opts {
         let flag = |on: bool| if on { OK.green().to_string() } else { FAIL.red().to_string() };
         println!(
-            "  {:<11} {} {}  {} {}  {} {}",
+            "  {:<11} {} {}  {} {}  {} {}  {} {}",
             tr!("patches:", "патчи:").dimmed(),
             flag(o.textures),
             tr!("skins", "скины"),
@@ -57,6 +57,8 @@ pub fn print_routes(title: &str, r: &Routes, opts: Option<&crate::patch::Options
             tr!("signatures", "подписи"),
             flag(o.user_api),
             tr!("offline privileges", "офлайн-привилегии"),
+            flag(o.log),
+            tr!("log message", "сообщение в логе"),
         );
         let ua = if o.user_agent.is_empty() { FAIL.red().to_string() } else { o.user_agent.yellow().to_string() };
         println!("  {:<11} {ua}", "User-Agent:".dimmed());
@@ -420,12 +422,14 @@ pub fn wizard(mut paths: Vec<PathBuf>, config_override: Option<PathBuf>) -> Resu
             tr!("Accept unsigned skins/properties", "Принимать скины/свойства без подписи").to_string(),
             tr!("Offline chat/servers/realms privileges", "Офлайн-доступ к чату/серверам/Realms").to_string(),
             tr!(format!("User-Agent header ({ua_label})"), format!("Заголовок User-Agent ({ua_label})")),
+            tr!("Log message when authlib loads", "Сообщение в логе при загрузке authlib").to_string(),
         ];
         let defaults = [
             cfg.textures.unwrap_or(true),
             cfg.signatures.unwrap_or(true),
             cfg.user_api.unwrap_or(true),
             !ua.is_empty(),
+            cfg.log_message.unwrap_or(true),
         ];
         let chosen = MultiSelect::with_theme(&theme)
             .with_prompt(tr!("Extra patches (Space - toggle, Enter - confirm)", "Доп. патчи (Пробел - вкл/выкл, Enter - готово)"))
@@ -441,6 +445,7 @@ pub fn wizard(mut paths: Vec<PathBuf>, config_override: Option<PathBuf>) -> Resu
             signatures: Some(chosen.contains(&1)),
             user_api: Some(chosen.contains(&2)),
             user_agent: Some(if chosen.contains(&3) { ua_label } else { String::new() }),
+            log_message: Some(chosen.contains(&4)),
         };
         let save_path = cfg_path.clone().unwrap_or_else(|| config::default_save_path(true));
         if Confirm::with_theme(&theme)

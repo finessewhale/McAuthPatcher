@@ -20,6 +20,7 @@ pub struct Config {
     pub user_api: Option<bool>,
     /// Empty string = don't set a User-Agent.
     pub user_agent: Option<String>,
+    pub log_message: Option<bool>,
 }
 
 fn exe_dir() -> Option<PathBuf> {
@@ -97,6 +98,11 @@ pub fn save(path: &Path, c: &Config) -> Result<()> {
         "user-agent = {}\n",
         q(c.user_agent.as_deref().unwrap_or(crate::patch::DEFAULT_USER_AGENT))
     );
+    s += tr!(
+        "\n# Print \"[authlib-patcher] patched authlib loaded: ...\" to the game/server log\n",
+        "\n# Писать \"[authlib-patcher] patched authlib loaded: ...\" в лог игры/сервера\n"
+    );
+    s += &flag("log-message", c.log_message);
     if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d)?;
     }

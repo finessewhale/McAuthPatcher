@@ -129,6 +129,9 @@ struct RouteArgs {
     /// Don't set a User-Agent (keep Java's default)
     #[arg(long)]
     no_user_agent: bool,
+    /// Don't print a log line when the patched authlib is loaded
+    #[arg(long)]
+    no_log: bool,
 }
 
 #[derive(Args)]
@@ -198,6 +201,7 @@ const ROUTE_HELP_RU: &[(&str, &str)] = &[
     ("no_user_api", "Оставить онлайн-запрос привилегий чата/мультиплеера"),
     ("user_agent", "Заголовок User-Agent для запросов authlib [по умолчанию: Mozilla/5.0]"),
     ("no_user_agent", "Не задавать User-Agent (оставить стандартный Java)"),
+    ("no_log", "Не писать в лог сообщение при загрузке пропатченной authlib"),
 ];
 
 fn localize(cmd: clap::Command) -> clap::Command {
@@ -298,6 +302,7 @@ pub fn options_from(c: &Config) -> Result<Options> {
         signatures: c.signatures.unwrap_or(true),
         user_api: c.user_api.unwrap_or(true),
         user_agent,
+        log: c.log_message.unwrap_or(true),
     })
 }
 
@@ -312,6 +317,7 @@ fn merge(c: &Config, r: &RouteArgs) -> Config {
         signatures: if r.no_signatures { Some(false) } else { c.signatures },
         user_api: if r.no_user_api { Some(false) } else { c.user_api },
         user_agent: if r.no_user_agent { Some(String::new()) } else { r.user_agent.clone().or_else(|| c.user_agent.clone()) },
+        log_message: if r.no_log { Some(false) } else { c.log_message },
     }
 }
 
@@ -524,7 +530,8 @@ fn cmd_config(a: ConfigArgs) -> Result<bool> {
         || a.routes.no_signatures
         || a.routes.no_user_api
         || a.routes.user_agent.is_some()
-        || a.routes.no_user_agent;
+        || a.routes.no_user_agent
+        || a.routes.no_log;
     let (path, cfg) = if a.init {
         let p = config::locate(a.config.as_deref()).unwrap_or_else(|| config::default_save_path(false));
         let c = Config {

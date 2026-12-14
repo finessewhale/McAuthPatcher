@@ -20,6 +20,20 @@ public final class AuthPatchHooks {
     /** Empty = leave Java's default User-Agent. */
     private static final String USER_AGENT = "@@AUTHPATCH_USER_AGENT@@";
     private static final String SESSION_PATH = "/session/minecraft/";
+    /** Non-empty = print a line when the patched authlib is loaded. */
+    private static final String LOG = "@@AUTHPATCH_LOG@@";
+
+    static {
+        // Loaded by the first redirected call, i.e. when the session service is created.
+        if (LOG.length() != 0) {
+            // String.valueOf keeps javac from folding the constants into one literal.
+            System.out.println(new StringBuilder("[authlib-patcher] patched authlib loaded: join=")
+                    .append(String.valueOf(JOIN))
+                    .append(", hasJoined=").append(String.valueOf(HAS_JOINED))
+                    .append(", profile=").append(String.valueOf(PROFILE))
+                    .toString());
+        }
+    }
 
     private AuthPatchHooks() {
     }

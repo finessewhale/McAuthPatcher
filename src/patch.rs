@@ -11,6 +11,7 @@ const PH_JOIN: &str = "@@AUTHPATCH_JOIN@@";
 const PH_HAS_JOINED: &str = "@@AUTHPATCH_HAS_JOINED@@";
 const PH_PROFILE: &str = "@@AUTHPATCH_PROFILE@@";
 const PH_USER_AGENT: &str = "@@AUTHPATCH_USER_AGENT@@";
+const PH_LOG: &str = "@@AUTHPATCH_LOG@@";
 
 /// What TaoGunner's SkinFix sends; enough to get past Cloudflare's bot check.
 pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0";
@@ -48,6 +49,8 @@ pub struct Options {
     pub user_api: bool,
     /// Sent with every authlib request; empty = Java's default.
     pub user_agent: String,
+    /// Print a line to stdout when the patched authlib is loaded.
+    pub log: bool,
 }
 
 #[derive(Default, Debug)]
@@ -81,11 +84,13 @@ impl Change {
 pub fn build_hook(opts: &Options) -> Result<Vec<u8>> {
     let mut cf = ClassFile::parse(HOOK_CLASS)?;
     let r = &opts.routes;
+    let log = if opts.log { "1".to_string() } else { String::new() };
     for (ph, val) in [
         (PH_JOIN, &r.join),
         (PH_HAS_JOINED, &r.has_joined),
         (PH_PROFILE, &r.profile),
         (PH_USER_AGENT, &opts.user_agent),
+        (PH_LOG, &log),
     ] {
         if cf.replace_utf8(ph, val) != 1 {
             bail!("hook placeholder {ph} not found");
