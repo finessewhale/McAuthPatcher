@@ -10,8 +10,62 @@ Patches Mojang authlib (1.5.x – 13.x+) in bytecode, without recompiling:
 
 Works on original jars, on TaoGunner's skinfix jars, and on jars already patched by this tool (it simply rewrites the routes).
 
+## Download
+
+Ready-made binaries are on the [Releases](https://github.com/finessewhale/McAuthPatcher/releases) page:
+
+| Platform | Archive |
+|----------|---------|
+| Windows x64 / ARM64 | `authlib-patcher-<version>-windows-x64.zip` / `-windows-arm64.zip` |
+| Linux x64 / ARM64 (static, any distro) | `authlib-patcher-<version>-linux-x64.tar.gz` / `-linux-arm64.tar.gz` |
+| macOS Intel / Apple Silicon | `authlib-patcher-<version>-macos-x64.tar.gz` / `-macos-arm64.tar.gz` |
+
+`SHA256SUMS.txt` lists the checksums. The binaries aren't signed:
+- **Windows:** SmartScreen may warn; click "More info" -> "Run anyway".
+- **macOS:** remove the quarantine flag with `xattr -d com.apple.quarantine authlib-patcher`.
+
+### Publishing a release (maintainers)
+`.github/workflows/release.yml` builds all six targets and creates the release when a `v*` tag is pushed:
+
+    git tag v0.2.0 && git push origin v0.2.0
+
+- Bump `version` in `Cargo.toml` first, because `--version` shows it.
+- Tags with a dash, like `v0.2.0-rc1`, are published as pre-releases.
+- Running the workflow manually (Actions -> Release -> Run workflow) only builds the archives, which you can download from the run page.
+
 ## Build
+
+You need the latest stable Rust toolchain. The project uses edition 2024, which requires at least Rust 1.85, and dependencies may need a newer version. All dependencies are pure Rust, so besides Rust you only need the platform linker. A JDK (8 or newer) is needed only to rebuild the hook class (see the end of this file); the compiled class is already in `assets/`.
+
+### Windows
+1. Install the C++ build tools, which provide the MSVC linker that Rust uses:
+   - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload (MSVC + Windows SDK), or
+   - `winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
+2. Install Rust with [rustup-init.exe](https://rustup.rs) or `winget install Rustlang.Rustup`, keeping the default `x86_64-pc-windows-msvc` toolchain (`aarch64-pc-windows-msvc` on ARM).
+3. Open a new terminal and check: `rustc --version` and `cargo --version`.
+4. Optional: `winget install Microsoft.OpenJDK.21` for the hook rebuild.
+
+### macOS
+1. Install the Command Line Tools (clang and the linker): `xcode-select --install`
+2. Install Rust: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, or `brew install rustup && rustup-init`.
+3. `source "$HOME/.cargo/env"` (or open a new terminal), then run `rustc --version`.
+4. Optional: `brew install openjdk@21` for the hook rebuild.
+
+### Linux
+1. Install a C toolchain (linker) and curl:
+   - Debian/Ubuntu: `sudo apt update && sudo apt install -y build-essential curl`
+   - Fedora/RHEL: `sudo dnf install -y gcc curl`
+   - Arch: `sudo pacman -S --needed base-devel curl`
+   - Alpine: `apk add build-base curl`
+2. Install Rust: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
+3. `source "$HOME/.cargo/env"`, then run `rustc --version`.
+4. Optional: `openjdk-21-jdk-headless` (apt), `java-21-openjdk-devel` (dnf) or `jdk21-openjdk` (pacman) for the hook rebuild.
+
+### Compile
+
     cargo build --release
+
+The binary is `target/release/authlib-patcher` (`.exe` on Windows); it is self-contained, so copy it anywhere. To install it into `~/.cargo/bin`, which is on PATH, run `cargo install --path .`. Update an existing toolchain with `rustup update stable`.
 
 ## Usage
 
@@ -120,3 +174,6 @@ Omit `metadata` for classic (Steve) skins. With the texture patch enabled, skins
     javac --release 8 -d tmp hook\com\mojang\authlib\patch\AuthPatchHooks.java
     copy tmp\com\mojang\authlib\patch\AuthPatchHooks.class assets\
 ```
+
+## Special thanks
+**TaoGunner** for the original authlib SkinFix patch, which made it possible to understand which places in authlib need patching and served as the reference for this tool. His thread on RuBukkit: [[1.7.10 - 26.1.2] Authlib SkinFix - авторизация и работающие скины своими руками](https://rubukkit.org/threads/1-7-10-26-1-2-authlib-skinfix-avtorizacia-i-rabotausie-skiny-svoimi-rukami.120082/)
