@@ -18,6 +18,8 @@ pub struct Config {
     pub textures: Option<bool>,
     pub signatures: Option<bool>,
     pub user_api: Option<bool>,
+    /// Empty string = don't set a User-Agent.
+    pub user_agent: Option<String>,
 }
 
 fn exe_dir() -> Option<PathBuf> {
@@ -87,6 +89,14 @@ pub fn save(path: &Path, c: &Config) -> Result<()> {
     s += &flag("textures", c.textures);
     s += &flag("signatures", c.signatures);
     s += &flag("user-api", c.user_api);
+    s += tr!(
+        "\n# User-Agent header for all authlib requests (helps against Cloudflare blocking). \"\" = Java's default\n",
+        "\n# Заголовок User-Agent во всех запросах authlib (против блокировки Cloudflare). \"\" = стандартный Java\n"
+    );
+    s += &format!(
+        "user-agent = {}\n",
+        q(c.user_agent.as_deref().unwrap_or(crate::patch::DEFAULT_USER_AGENT))
+    );
     if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d)?;
     }

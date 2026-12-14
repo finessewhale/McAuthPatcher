@@ -1,9 +1,12 @@
 package com.mojang.authlib.patch;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.MalformedURLException;
+import java.net.Proxy;
 import java.net.URL;
+import java.net.URLConnection;
 
 /**
  * Injected into authlib by authlib-patcher. The placeholder strings below are
@@ -14,6 +17,8 @@ public final class AuthPatchHooks {
     private static final String JOIN = "@@AUTHPATCH_JOIN@@";
     private static final String HAS_JOINED = "@@AUTHPATCH_HAS_JOINED@@";
     private static final String PROFILE = "@@AUTHPATCH_PROFILE@@";
+    /** Empty = leave Java's default User-Agent. */
+    private static final String USER_AGENT = "@@AUTHPATCH_USER_AGENT@@";
     private static final String SESSION_PATH = "/session/minecraft/";
 
     private AuthPatchHooks() {
@@ -78,6 +83,15 @@ public final class AuthPatchHooks {
             throw new IllegalStateException(e);
         }
         throw new IllegalStateException("getUrl not found on " + discovery.getClass());
+    }
+
+    /** Replacement for URL.openConnection(Proxy) in authlib: adds the User-Agent (e.g. for Cloudflare). */
+    public static URLConnection openConnection(URL url, Proxy proxy) throws IOException {
+        URLConnection connection = url.openConnection(proxy);
+        if (USER_AGENT.length() != 0) {
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+        }
+        return connection;
     }
 
     /** Replacement for Property.hasSignature() at signature-check call sites. */

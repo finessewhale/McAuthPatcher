@@ -181,7 +181,7 @@ fn patch_authlib<R: Read + Seek, W: Write + Seek>(
         return Err(UserError::UnknownLayout.into());
     }
     out.start_file(HOOK_ENTRY, deflate)?;
-    out.write_all(&patch::build_hook(&opts.routes)?)?;
+    out.write_all(&patch::build_hook(opts)?)?;
     Ok(report)
 }
 
@@ -298,6 +298,7 @@ pub struct InfoData {
     pub session_class: Option<String>,
     pub strings: Vec<String>,
     pub routes: Option<Routes>,
+    pub user_agent: Option<String>,
 }
 
 pub fn info(path: &Path) -> Result<InfoData> {
@@ -313,7 +314,7 @@ pub fn info(path: &Path) -> Result<InfoData> {
 }
 
 fn info_zip<R: Read + Seek>(kind: Option<Kind>, mut zip: ZipArchive<R>) -> Result<InfoData> {
-    let mut data = InfoData { kind, session_class: None, strings: Vec::new(), routes: None };
+    let mut data = InfoData { kind, session_class: None, strings: Vec::new(), routes: None, user_agent: None };
     for cls in SESSION_CLASSES {
         if let Some(bytes) = read_entry(&mut zip, &format!("{cls}.class"))? {
             data.strings = patch::session_urls(&ClassFile::parse(&bytes)?);
@@ -322,6 +323,7 @@ fn info_zip<R: Read + Seek>(kind: Option<Kind>, mut zip: ZipArchive<R>) -> Resul
     }
     if let Some(h) = read_entry(&mut zip, HOOK_ENTRY)? {
         data.routes = Some(patch::read_hook_routes(&h)?);
+        data.user_agent = patch::read_hook_user_agent(&h);
     }
     Ok(data)
 }

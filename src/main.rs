@@ -123,6 +123,12 @@ struct RouteArgs {
     /// Keep the online chat/multiplayer privileges request
     #[arg(long)]
     no_user_api: bool,
+    /// User-Agent header for authlib requests [default: Mozilla/5.0]
+    #[arg(long, value_name = "UA", conflicts_with = "no_user_agent")]
+    user_agent: Option<String>,
+    /// Don't set a User-Agent (keep Java's default)
+    #[arg(long)]
+    no_user_agent: bool,
 }
 
 #[derive(Args)]
@@ -190,6 +196,8 @@ const ROUTE_HELP_RU: &[(&str, &str)] = &[
     ("no_textures", "Оставить белый список доменов скинов Mojang"),
     ("no_signatures", "Оставить проверку подписей скинов/свойств"),
     ("no_user_api", "Оставить онлайн-запрос привилегий чата/мультиплеера"),
+    ("user_agent", "Заголовок User-Agent для запросов authlib [по умолчанию: Mozilla/5.0]"),
+    ("no_user_agent", "Не задавать User-Agent (оставить стандартный Java)"),
 ];
 
 fn localize(cmd: clap::Command) -> clap::Command {
@@ -276,6 +284,10 @@ pub fn resolve(base: Option<&str>, route: &str, what: &'static str) -> Result<St
 
 pub fn options_from(c: &Config) -> Result<Options> {
     let base = c.base.as_deref();
+    let user_agent = c.user_agent.as_deref().unwrap_or(patch::DEFAULT_USER_AGENT).trim().to_string();
+    if user_agent.chars().any(|ch| !(' '..='~').contains(&ch)) {
+        return Err(UserError::BadUserAgent(user_agent).into());
+    }
     Ok(Options {
         routes: Routes {
             join: resolve(base, c.join.as_deref().unwrap_or(DEF_JOIN), "join")?,
@@ -285,6 +297,7 @@ pub fn options_from(c: &Config) -> Result<Options> {
         textures: c.textures.unwrap_or(true),
         signatures: c.signatures.unwrap_or(true),
         user_api: c.user_api.unwrap_or(true),
+        user_agent,
     })
 }
 
@@ -298,6 +311,7 @@ fn merge(c: &Config, r: &RouteArgs) -> Config {
         textures: if r.no_textures { Some(false) } else { c.textures },
         signatures: if r.no_signatures { Some(false) } else { c.signatures },
         user_api: if r.no_user_api { Some(false) } else { c.user_api },
+        user_agent: if r.no_user_agent { Some(String::new()) } else { r.user_agent.clone().or_else(|| c.user_agent.clone()) },
     }
 }
 
@@ -508,7 +522,9 @@ fn cmd_config(a: ConfigArgs) -> Result<bool> {
         || a.routes.profile.is_some()
         || a.routes.no_textures
         || a.routes.no_signatures
-        || a.routes.no_user_api;
+        || a.routes.no_user_api
+        || a.routes.user_agent.is_some()
+        || a.routes.no_user_agent;
     let (path, cfg) = if a.init {
         let p = config::locate(a.config.as_deref()).unwrap_or_else(|| config::default_save_path(false));
         let c = Config {

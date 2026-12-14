@@ -58,6 +58,8 @@ pub fn print_routes(title: &str, r: &Routes, opts: Option<&crate::patch::Options
             flag(o.user_api),
             tr!("offline privileges", "офлайн-привилегии"),
         );
+        let ua = if o.user_agent.is_empty() { FAIL.red().to_string() } else { o.user_agent.yellow().to_string() };
+        println!("  {:<11} {ua}", "User-Agent:".dimmed());
     }
 }
 
@@ -95,6 +97,10 @@ fn describe_change(c: &Change) -> (String, String) {
                 "офлайн-привилегии (чат/серверы/Realms, без запроса к Mojang)"
             )
             .into(),
+        ),
+        Change::UserAgent(n) => (
+            tr!(format!("{n} URL.openConnection() call(s)"), format!("{n} вызов(а) URL.openConnection()")),
+            tr!("hook (User-Agent header)", "хук (заголовок User-Agent)").into(),
         ),
     }
 }
@@ -253,7 +259,12 @@ pub fn print_info(path: &Path, d: &InfoData) {
         println!("  {:<10} {}", tr!("string:", "строка:").dimmed(), s.yellow());
     }
     match &d.routes {
-        Some(r) => print_routes(&format!("  {} {}", OK.green(), tr!("patched by authlib-patcher:", "пропатчен authlib-patcher:")), r, None),
+        Some(r) => {
+            print_routes(&format!("  {} {}", OK.green(), tr!("patched by authlib-patcher:", "пропатчен authlib-patcher:")), r, None);
+            if let Some(ua) = &d.user_agent {
+                println!("  {:<11} {}", "User-Agent:".dimmed(), ua.yellow());
+            }
+        }
         None => println!("  {}", tr!("not patched by authlib-patcher", "не пропатчен authlib-patcher").yellow()),
     }
 }
@@ -402,12 +413,20 @@ pub fn wizard(mut paths: Vec<PathBuf>, config_override: Option<PathBuf>) -> Resu
             "hasJoined",
         )?;
         let profile = ask_route(&theme, "profile", cfg.profile.clone().unwrap_or(crate::DEF_PROFILE.into()), &base, "profile")?;
+        let ua = cfg.user_agent.clone().unwrap_or(crate::patch::DEFAULT_USER_AGENT.into());
+        let ua_label = if ua.is_empty() { crate::patch::DEFAULT_USER_AGENT.to_string() } else { ua.clone() };
         let items = [
-            tr!("Skins from any domain", "Скины с любых доменов"),
-            tr!("Accept unsigned skins/properties", "Принимать скины/свойства без подписи"),
-            tr!("Offline chat/servers/realms privileges", "Офлайн-доступ к чату/серверам/Realms"),
+            tr!("Skins from any domain", "Скины с любых доменов").to_string(),
+            tr!("Accept unsigned skins/properties", "Принимать скины/свойства без подписи").to_string(),
+            tr!("Offline chat/servers/realms privileges", "Офлайн-доступ к чату/серверам/Realms").to_string(),
+            tr!(format!("User-Agent header ({ua_label})"), format!("Заголовок User-Agent ({ua_label})")),
         ];
-        let defaults = [cfg.textures.unwrap_or(true), cfg.signatures.unwrap_or(true), cfg.user_api.unwrap_or(true)];
+        let defaults = [
+            cfg.textures.unwrap_or(true),
+            cfg.signatures.unwrap_or(true),
+            cfg.user_api.unwrap_or(true),
+            !ua.is_empty(),
+        ];
         let chosen = MultiSelect::with_theme(&theme)
             .with_prompt(tr!("Extra patches (Space - toggle, Enter - confirm)", "Доп. патчи (Пробел - вкл/выкл, Enter - готово)"))
             .items(&items)
@@ -421,6 +440,7 @@ pub fn wizard(mut paths: Vec<PathBuf>, config_override: Option<PathBuf>) -> Resu
             textures: Some(chosen.contains(&0)),
             signatures: Some(chosen.contains(&1)),
             user_api: Some(chosen.contains(&2)),
+            user_agent: Some(if chosen.contains(&3) { ua_label } else { String::new() }),
         };
         let save_path = cfg_path.clone().unwrap_or_else(|| config::default_save_path(true));
         if Confirm::with_theme(&theme)

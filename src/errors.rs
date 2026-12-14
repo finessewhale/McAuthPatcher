@@ -18,6 +18,7 @@ pub enum UserError {
     ProfileUuidNotAtEnd,
     OutputForMany,
     Config { path: PathBuf, msg: String },
+    BadUserAgent(String),
 }
 
 impl fmt::Display for UserError {
@@ -68,6 +69,10 @@ impl fmt::Display for UserError {
             Config { path, msg } => tr!(
                 format!("cannot read config {}: {msg}", path.display()),
                 format!("не удалось прочитать конфиг {}: {msg}", path.display())
+            ),
+            BadUserAgent(ua) => tr!(
+                format!("User-Agent may contain only printable ASCII characters: {ua:?}"),
+                format!("User-Agent может содержать только печатные ASCII-символы: {ua:?}")
             ),
         };
         f.write_str(&s)
@@ -124,6 +129,10 @@ impl UserError {
             Config { .. } => tr!(
                 "Fix or delete the file; `authlib-patcher config --init` writes a fresh one.",
                 "Исправьте или удалите файл; `authlib-patcher config --init` создаст новый."
+            ),
+            BadUserAgent(_) => tr!(
+                "Example: --user-agent \"Mozilla/5.0\". Use --no-user-agent to keep Java's default.",
+                "Пример: --user-agent \"Mozilla/5.0\". --no-user-agent оставит стандартный заголовок Java."
             ),
         }
         .to_string()

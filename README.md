@@ -159,6 +159,7 @@ Omit `metadata` for classic (Steve) skins. With the texture patch enabled, skins
 | textures | skins and capes are allowed from any domain | `--no-textures` |
 | signatures | unsigned or invalidly signed profile properties are accepted. On authlib 4.x/5.x this also works when Mojang's public keys can't be downloaded (offline or blocked hosts). | `--no-signatures` |
 | user-api | chat, multiplayer and Realms are allowed without a request to Mojang (authlib versions that have offline properties) | `--no-user-api` |
+| user-agent | every authlib HTTP request sends `User-Agent: Mozilla/5.0` instead of `Java/<version>`, which Cloudflare and similar WAFs often block. Change it with `--user-agent "MyLauncher/1.0"` or `user-agent = "..."` in the config. | `--no-user-agent` |
 
 ## HTTPS
 `https://` works for every authlib version (tested 1.5.21–13.0.85 and the skinfix jars). It uses the JVM's own `HttpURLConnection`, and the hook doesn't care about the scheme. The certificate has to be trusted by the Java that runs the game or server:

@@ -10,6 +10,10 @@ const HOOK_CLASS: &[u8] = include_bytes!("../assets/AuthPatchHooks.class");
 const PH_JOIN: &str = "@@AUTHPATCH_JOIN@@";
 const PH_HAS_JOINED: &str = "@@AUTHPATCH_HAS_JOINED@@";
 const PH_PROFILE: &str = "@@AUTHPATCH_PROFILE@@";
+const PH_USER_AGENT: &str = "@@AUTHPATCH_USER_AGENT@@";
+
+/// What TaoGunner's SkinFix sends; enough to get past Cloudflare's bot check.
+pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0";
 
 /// Session service implementations across authlib generations
 /// (1.x-9.x yggdrasil package, 10+ services package).
@@ -42,6 +46,8 @@ pub struct Options {
     pub textures: bool,
     pub signatures: bool,
     pub user_api: bool,
+    /// Sent with every authlib request; empty = Java's default.
+    pub user_agent: String,
 }
 
 #[derive(Default, Debug)]
@@ -61,6 +67,7 @@ pub enum Change {
     SignatureStateSigned,
     TextureWhitelist(&'static str),
     OfflineUserApi,
+    UserAgent(usize),
 }
 
 impl Change {
@@ -71,9 +78,15 @@ impl Change {
 }
 
 /// Builds the hook class with the configured routes baked into its constant pool.
-pub fn build_hook(routes: &Routes) -> Result<Vec<u8>> {
+pub fn build_hook(opts: &Options) -> Result<Vec<u8>> {
     let mut cf = ClassFile::parse(HOOK_CLASS)?;
-    for (ph, val) in [(PH_JOIN, &routes.join), (PH_HAS_JOINED, &routes.has_joined), (PH_PROFILE, &routes.profile)] {
+    let r = &opts.routes;
+    for (ph, val) in [
+        (PH_JOIN, &r.join),
+        (PH_HAS_JOINED, &r.has_joined),
+        (PH_PROFILE, &r.profile),
+        (PH_USER_AGENT, &opts.user_agent),
+    ] {
         if cf.replace_utf8(ph, val) != 1 {
             bail!("hook placeholder {ph} not found");
         }
@@ -84,22 +97,38 @@ pub fn build_hook(routes: &Routes) -> Result<Vec<u8>> {
 /// Reads routes from an already injected hook class (ConstantValue of its static fields).
 pub fn read_hook_routes(data: &[u8]) -> Result<Routes> {
     let cf = ClassFile::parse(data)?;
-    let get = |name: &str| -> Result<String> {
-        let f = cf.fields.iter().find(|f| cf.utf8(f.name) == name).context("hook field missing")?;
-        let a = f.attrs.iter().find(|a| cf.utf8(a.name) == "ConstantValue").context("no ConstantValue")?;
-        let idx = u16::from_be_bytes([a.data[0], a.data[1]]);
-        match cf.cp.get(idx as usize) {
-            Some(Cp::String(u)) => Ok(cf.utf8(*u)),
-            _ => bail!("bad ConstantValue"),
-        }
-    };
-    Ok(Routes { join: get("JOIN")?, has_joined: get("HAS_JOINED")?, profile: get("PROFILE")? })
+    Ok(Routes {
+        join: hook_constant(&cf, "JOIN")?,
+        has_joined: hook_constant(&cf, "HAS_JOINED")?,
+        profile: hook_constant(&cf, "PROFILE")?,
+    })
+}
+
+/// The User-Agent baked into a hook; `None` for hooks without one (older patcher builds or disabled).
+pub fn read_hook_user_agent(data: &[u8]) -> Option<String> {
+    let cf = ClassFile::parse(data).ok()?;
+    hook_constant(&cf, "USER_AGENT").ok().filter(|ua| !ua.is_empty())
+}
+
+fn hook_constant(cf: &ClassFile, name: &str) -> Result<String> {
+    let f = cf.fields.iter().find(|f| cf.utf8(f.name) == name).context("hook field missing")?;
+    let a = f.attrs.iter().find(|a| cf.utf8(a.name) == "ConstantValue").context("no ConstantValue")?;
+    let idx = u16::from_be_bytes([a.data[0], a.data[1]]);
+    match cf.cp.get(idx as usize) {
+        Some(Cp::String(u)) => Ok(cf.utf8(*u)),
+        _ => bail!("bad ConstantValue"),
+    }
 }
 
 /// Applies all enabled patches to one class. Returns a log of what changed (empty = untouched).
 pub fn patch_class(cf: &mut ClassFile, opts: &Options, ctx: &JarInfo) -> Result<Vec<Change>> {
     let name = cf.this_name();
     let mut log = Vec::new();
+
+    // Only authlib's own HTTP calls; pre-1.18 fat server jars also contain Minecraft classes.
+    if !opts.user_agent.is_empty() && name.starts_with("com/mojang/authlib/") && name != HOOK {
+        retarget_open_connection(cf, &mut log)?;
+    }
 
     if SESSION_CLASSES.contains(&name.as_str()) {
         retarget_session_calls(cf, opts, &mut log)?;
@@ -217,6 +246,38 @@ fn retarget_session_calls(cf: &mut ClassFile, opts: &Options, log: &mut Vec<Chan
     }
     if validate > 0 {
         log.push(Change::SignatureValidation(validate));
+    }
+    Ok(())
+}
+
+/// `URL.openConnection(Proxy)` -> `AuthPatchHooks.openConnection(URL, Proxy)`, which sets the
+/// User-Agent. Same stack effect and length (invokevirtual and invokestatic are both 3 bytes).
+fn retarget_open_connection(cf: &mut ClassFile, log: &mut Vec<Change>) -> Result<()> {
+    const DESC: &str = "(Ljava/net/Proxy;)Ljava/net/URLConnection;";
+    let mut count = 0;
+    for m in 0..cf.methods.len() {
+        let Some(mut code) = cf.code(m)? else { continue };
+        let mut changed = false;
+        for (pc, op, _) in instructions(&code.code)? {
+            if op != 0xB6 {
+                continue;
+            }
+            let idx = u16::from_be_bytes([code.code[pc + 1], code.code[pc + 2]]);
+            if !cf.member_ref(idx).is_some_and(|(o, n, d)| o == "java/net/URL" && n == "openConnection" && d == DESC) {
+                continue;
+            }
+            let r = cf.add_methodref(HOOK, "openConnection", "(Ljava/net/URL;Ljava/net/Proxy;)Ljava/net/URLConnection;")?;
+            let [hi, lo] = r.to_be_bytes();
+            code.code[pc..pc + 3].copy_from_slice(&[0xB8, hi, lo]);
+            changed = true;
+            count += 1;
+        }
+        if changed {
+            cf.set_code(m, &code)?;
+        }
+    }
+    if count > 0 {
+        log.push(Change::UserAgent(count));
     }
     Ok(())
 }
